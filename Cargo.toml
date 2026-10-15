@@ -65,7 +65,7 @@ databend-base = "0.4.0"
 map-api = "0.5.0"
 openraft = { version = "=0.10.1", features = ["serde", "tracing-log", "runtime-stats"] }
 sled = { version = "0.34", default-features = false }
-state-machine-api = "0.4.0"
+state-machine-api = "0.4.1"
 
 # Standard crates
 anyerror = "=0.1.13"
@@ -178,5 +178,6 @@ async-backtrace = { git = "https://github.com/datafuse-extras/async-backtrace.gi
 databend-base = { git = "https://github.com/databendlabs/databend-base", tag = "v0.4.0" }
 map-api = { git = "https://github.com/databendlabs/map-api", tag = "v0.5.0" }
 sled = { git = "https://github.com/datafuse-extras/sled", tag = "v0.34.7-datafuse.1" }
-state-machine-api = { git = "https://github.com/databendlabs/state-machine-api", tag = "v0.4.0" }
+# Temporary: build against the local cascade checkout; restore a release tag before publishing.
+state-machine-api = { path = "../state-machine-api" }
 watcher = { git = "https://github.com/databendlabs/watcher", tag = "v0.5.0" }
