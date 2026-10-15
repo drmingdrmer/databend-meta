@@ -181,6 +181,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: Some(1723102819),
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
                 }),
                 data: b"prev_value".to_vec(),
             }),
@@ -189,6 +190,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: None,
                     proposed_at_ms: Some(1_723_102_900_000),
+                    cascade_id: None,
                 }),
                 data: b"new_value".to_vec(),
             }),
@@ -224,6 +226,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: None,
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
                 }),
                 data: b"prev_value".to_vec(),
             }),
@@ -232,6 +235,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: Some(1723102819),
                     proposed_at_ms: None,
+                    cascade_id: None,
                 }),
                 data: b"new_value".to_vec(),
             }),
@@ -265,6 +269,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: None,
                     proposed_at_ms: None,
+                    cascade_id: None,
                 }),
                 data: b"prev".to_vec(),
             }),
@@ -313,6 +318,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: None,
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
                 }),
                 data: b"data".to_vec(),
             }),
@@ -335,6 +341,7 @@ mod tests {
                 meta: Some(KVMeta {
                     expire_at: Some(1723102819),
                     proposed_at_ms: Some(1_723_102_800_000),
+                    cascade_id: None,
                 }),
                 data: b"data".to_vec(),
             }),
