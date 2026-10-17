@@ -30,6 +30,7 @@ use databend_meta_client::MetaGrpcReadReq;
 use databend_meta_client::MetaGrpcReq;
 use databend_meta_runtime_api::SpawnApi;
 use databend_meta_runtime_api::TrackingData;
+use databend_meta_types::CheckCascade;
 use databend_meta_types::Endpoint;
 use databend_meta_types::GrpcHelper;
 use databend_meta_types::TxnRequest;
@@ -250,6 +251,8 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
 
         let reply = match &req {
             MetaGrpcReq::UpsertKV(a) => {
+                a.check_cascade().map_err(GrpcHelper::invalid_arg)?;
+
                 let res = meta_handle.handle_upsert_kv(a.clone()).await;
                 debug!(
                     "id={} MetaGrpcReq UpsertKV: request: {:?} res: {:?}",
@@ -325,6 +328,8 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
 
         debug!("{}: Received KvTransactionRequest: {:?}", func_name!(), txn);
 
+        txn.check_cascade().map_err(GrpcHelper::invalid_arg)?;
+
         let meta_handle = self.try_get_meta_handle()?;
 
         let res = meta_handle.handle_kv_transaction(txn).await;
@@ -340,6 +345,8 @@ impl<SP: SpawnApi> MetaServiceImpl<SP> {
         let txn = request.into_inner();
 
         debug!("{}: Received TxnRequest: {}", func_name!(), txn);
+
+        txn.check_cascade().map_err(GrpcHelper::invalid_arg)?;
 
         let meta_handle = self.try_get_meta_handle()?;
 
