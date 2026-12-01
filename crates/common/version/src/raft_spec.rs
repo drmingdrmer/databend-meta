@@ -152,6 +152,17 @@ impl RaftSpec {
             // so a snapshot sent to an older peer loses nothing. Requiring it
             // would refuse those peers and block a rolling upgrade.
             add_optional(&mut cli, F::SnapshotKvCascade, ver(261129, 0, 0));
+
+            // Unreleased, cascade branch: the release that ships it records
+            // its own version here.
+            // `RaftLogTxnOp` carries `PutCascadeKey` and `EnableCascade`.
+            // 🖥 raft server: decodes both ops in an `AppendV002` entry.
+            add(&mut srv, F::LogTxnCascade, ver(261129, 0, 0));
+            // 📡 raft client: optional, because no log entry holds either op
+            // before every node has this feature and `cascade_key` is enabled,
+            // so an entry sent to an older peer loses nothing. Requiring it
+            // would refuse those peers and block a rolling upgrade.
+            add_optional(&mut cli, F::LogTxnCascade, ver(261129, 0, 0));
         }
 
         FeatureSpec::build(version, srv, cli)
@@ -261,8 +272,8 @@ mod tests {
             (v(1, 2, 818), max)
         );
 
-        // SnapshotKv, LogTxn and SnapshotKvCascade (since 261129.0.0) are
-        // optional for the client, so they move neither bound.
+        // SnapshotKv, LogTxn, SnapshotKvCascade and LogTxnCascade (since
+        // 261129.0.0) are optional for the client, so they move neither bound.
         assert_eq!(
             spec.compatible_peer_range(v(261129, 0, 0)),
             (v(1, 2, 818), max)

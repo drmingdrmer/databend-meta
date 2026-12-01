@@ -151,6 +151,26 @@ impl From<pb::TxnOp> for Operation {
                     payload: operation::Payload::new(p.value, p.expires_at_ms, p.ttl_ms),
                 })
             }
+            Some(txn_op::Request::PutCascadeKey(p)) => {
+                let pb::PutCascadeKey {
+                    target,
+                    value,
+                    meta,
+                    owner,
+                } = p;
+                let meta = meta.unwrap_or_default();
+                Operation::PutCascadeKey(operation::PutCascadeKey {
+                    target: key_lookup_from_pb(target),
+                    owner: key_lookup_from_pb(owner),
+                    payload: operation::Payload::new(value, meta.expire_at, meta.ttl_ms),
+                })
+            }
+            Some(txn_op::Request::EnableCascade(e)) => {
+                let pb::EnableCascade { owner } = e;
+                Operation::EnableCascade(operation::EnableCascade {
+                    owner: key_lookup_from_pb(owner),
+                })
+            }
 
             None => {
                 warn!("TxnOp has no request; defaulting to get(\"\")");
@@ -158,6 +178,22 @@ impl From<pb::TxnOp> for Operation {
             }
         }
     }
+}
+
+/// `CheckCascade` rejects a request that lacks a `KeyLookup`, so one that
+/// reaches here without it was never validated: it becomes the empty key,
+/// which the applier never writes.
+fn key_lookup_from_pb(k: Option<pb::KeyLookup>) -> operation::KeyLookup {
+    let Some(pb::KeyLookup { key, match_seq }) = k else {
+        warn!("cascade op has no KeyLookup; defaulting to the empty key");
+        return operation::KeyLookup::just("");
+    };
+    operation::KeyLookup::new(key, match_seq)
+}
+
+fn key_lookup_to_pb(k: operation::KeyLookup) -> pb::KeyLookup {
+    let operation::KeyLookup { key, match_seq } = k;
+    pb::KeyLookup { key, match_seq }
 }
 
 // === Native → Proto: Transaction → KvTransactionRequest ===
@@ -306,6 +342,38 @@ impl From<Operation> for pb::TxnOp {
                     ttl_ms: p.payload.ttl_ms,
                 }))
             }
+            Operation::PutCascadeKey(p) => {
+                let operation::PutCascadeKey {
+                    target,
+                    owner,
+                    payload,
+                } = p;
+                let operation::Payload {
+                    value,
+                    expire_at_ms,
+                    ttl_ms,
+                } = payload;
+                let meta = if expire_at_ms.is_none() && ttl_ms.is_none() {
+                    None
+                } else {
+                    Some(pb::MetaSpec {
+                        expire_at: expire_at_ms,
+                        ttl_ms,
+                    })
+                };
+                Some(txn_op::Request::PutCascadeKey(pb::PutCascadeKey {
+                    target: Some(key_lookup_to_pb(target)),
+                    value,
+                    meta,
+                    owner: Some(key_lookup_to_pb(owner)),
+                }))
+            }
+            Operation::EnableCascade(e) => {
+                let operation::EnableCascade { owner } = e;
+                Some(txn_op::Request::EnableCascade(pb::EnableCascade {
+                    owner: Some(key_lookup_to_pb(owner)),
+                }))
+            }
         };
         pb::TxnOp { request }
     }
@@ -414,6 +482,60 @@ mod tests {
             Operation::from(pb::TxnOp { request: None }),
             Operation::get("")
         );
+    }
+
+    #[test]
+    fn test_cascade_operation_from_proto() {
+        let op = TxnOp::enable_cascade("o").match_seq(Some(3));
+        assert_eq!(
+            Operation::from(op),
+            Operation::enable_cascade("o").match_seq(3)
+        );
+
+        let op = TxnOp::put_cascade_key("k", b("v"), "o")
+            .match_seq(Some(0))
+            .match_owner_seq(Some(7))
+            .with_expires_at_ms(Some(9_000))
+            .with_ttl(Some(std::time::Duration::from_millis(500)));
+        let want = Operation::put_cascade_key("k", b("v"), "o")
+            .match_seq(0)
+            .match_owner_seq(7)
+            .expire_at_ms(9_000)
+            .ttl_ms(500);
+        assert_eq!(Operation::from(op), want);
+
+        // A missing `KeyLookup` becomes the empty key, which the applier never writes.
+        let op = TxnOp {
+            request: Some(pb::txn_op::Request::PutCascadeKey(
+                pb::PutCascadeKey::default(),
+            )),
+        };
+        assert_eq!(
+            Operation::from(op),
+            Operation::put_cascade_key("", b(""), "")
+        );
+    }
+
+    /// A native op survives the protobuf form that `AppendV002` replicates.
+    #[test]
+    fn test_cascade_operation_round_trip() {
+        let ops = [
+            Operation::enable_cascade("o"),
+            Operation::enable_cascade("o").match_seq(3),
+            Operation::put_cascade_key("k", b("v"), "o"),
+            Operation::put_cascade_key("k", b("v"), "o")
+                .match_seq(0)
+                .match_owner_seq(7)
+                .ttl_ms(500),
+        ];
+        for op in ops {
+            let pb_op = pb::TxnOp::from(op.clone());
+            assert_eq!(Operation::from(pb_op), op);
+        }
+
+        // No expiration: `meta` stays absent.
+        let pb_op = pb::TxnOp::from(Operation::put_cascade_key("k", b("v"), "o"));
+        assert_eq!(pb_op, TxnOp::put_cascade_key("k", b("v"), "o"));
     }
 
     #[test]

@@ -55,8 +55,60 @@ impl CheckCascade for pb::TxnOp {
                 check_key("PutSequential prefix", &p.prefix)?;
                 check_key("PutSequential sequence_key", &p.sequence_key)
             }
+            pb::txn_op::Request::PutCascadeKey(p) => check_put_cascade_key(p),
+            pb::txn_op::Request::EnableCascade(e) => check_enable_cascade(e),
         }
     }
+}
+
+fn check_enable_cascade(e: &pb::EnableCascade) -> Result<(), InvalidArgument> {
+    let request = "EnableCascade";
+    let owner = e
+        .owner
+        .as_ref()
+        .ok_or_else(|| invalid(request, "owner is missing"))?;
+    check_owner(request, owner)
+}
+
+fn check_put_cascade_key(p: &pb::PutCascadeKey) -> Result<(), InvalidArgument> {
+    let request = "PutCascadeKey";
+    let target = p
+        .target
+        .as_ref()
+        .ok_or_else(|| invalid(request, "target is missing"))?;
+    let owner = p
+        .owner
+        .as_ref()
+        .ok_or_else(|| invalid(request, "owner is missing"))?;
+
+    if target.key.is_empty() {
+        return Err(invalid(request, "target key is empty"));
+    }
+    check_key("PutCascadeKey target", &target.key)?;
+    check_owner(request, owner)?;
+
+    if target.key == owner.key {
+        let reason = format!("target and owner are the same key {:?}", target.key);
+        return Err(invalid(request, &reason));
+    }
+    Ok(())
+}
+
+/// An owner must exist, so it must have a key and cannot be asked to be absent.
+fn check_owner(request: &str, owner: &pb::KeyLookup) -> Result<(), InvalidArgument> {
+    if owner.key.is_empty() {
+        return Err(invalid(request, "owner key is empty"));
+    }
+    check_key(&format!("{request} owner"), &owner.key)?;
+
+    if owner.match_seq == Some(0) {
+        let reason = format!(
+            "owner {:?} with match_seq=0 must not exist, but an owner must exist",
+            owner.key
+        );
+        return Err(invalid(request, &reason));
+    }
+    Ok(())
 }
 
 impl CheckCascade for pb::TxnRequest {
@@ -104,6 +156,11 @@ fn check_delete_by_prefix(prefix: &str) -> Result<(), InvalidArgument> {
 /// Builds the error for a client request that writes keys under [`CASCADE_PREFIX`].
 fn reserved(request: String) -> InvalidArgument {
     let reason = format!("keys under {CASCADE_PREFIX} are reserved for cascade links");
+    let source = AnyError::error(reason);
+    InvalidArgument::new(source, request)
+}
+
+fn invalid(request: &str, reason: &str) -> InvalidArgument {
     let source = AnyError::error(reason);
     InvalidArgument::new(source, request)
 }
@@ -190,6 +247,115 @@ mod tests {
             (
                 TxnOp::put_sequential("log/", "__fd_cascade/seq", b("v")),
                 Err(reserved(r#"PutSequential sequence_key "__fd_cascade/seq""#)),
+            ),
+        ];
+
+        for (op, want) in cases {
+            let got = op.check_cascade().map_err(|e| e.to_string());
+            assert_eq!(got, want, "op: {op:?}");
+        }
+    }
+
+    /// The message of the error that `check_cascade()` returns for an invalid
+    /// cascade op.
+    fn invalid(request: &str, reason: &str) -> String {
+        format!("InvalidArgument: {request} source: {reason}")
+    }
+
+    #[test]
+    fn test_cascade_check_enable_cascade() {
+        let enable = |owner: Option<pb::KeyLookup>| TxnOp {
+            request: Some(pb::txn_op::Request::EnableCascade(pb::EnableCascade {
+                owner,
+            })),
+        };
+
+        let cases = [
+            (TxnOp::enable_cascade("o"), Ok(())),
+            (TxnOp::enable_cascade("o").match_seq(Some(3)), Ok(())),
+            (
+                enable(None),
+                Err(invalid("EnableCascade", "owner is missing")),
+            ),
+            (
+                TxnOp::enable_cascade(""),
+                Err(invalid("EnableCascade", "owner key is empty")),
+            ),
+            (
+                TxnOp::enable_cascade("__fd_cascade/1/o"),
+                Err(reserved(r#"EnableCascade owner "__fd_cascade/1/o""#)),
+            ),
+            (
+                TxnOp::enable_cascade("o").match_seq(Some(0)),
+                Err(invalid(
+                    "EnableCascade",
+                    r#"owner "o" with match_seq=0 must not exist, but an owner must exist"#,
+                )),
+            ),
+        ];
+
+        for (op, want) in cases {
+            let got = op.check_cascade().map_err(|e| e.to_string());
+            assert_eq!(got, want, "op: {op:?}");
+        }
+    }
+
+    #[test]
+    fn test_cascade_check_put_cascade_key() {
+        let put = |target: Option<pb::KeyLookup>, owner: Option<pb::KeyLookup>| TxnOp {
+            request: Some(pb::txn_op::Request::PutCascadeKey(pb::PutCascadeKey {
+                target,
+                owner,
+                ..pb::PutCascadeKey::default()
+            })),
+        };
+        let put_key = |k: &str, o: &str| TxnOp::put_cascade_key(k, b("v"), o);
+
+        let cases = [
+            (put_key("a/b", "o"), Ok(())),
+            (
+                put_key("a/b", "o")
+                    .match_seq(Some(0))
+                    .match_owner_seq(Some(3)),
+                Ok(()),
+            ),
+            (
+                put(None, Some(pb::KeyLookup::just("o"))),
+                Err(invalid("PutCascadeKey", "target is missing")),
+            ),
+            (
+                put(Some(pb::KeyLookup::just("a/b")), None),
+                Err(invalid("PutCascadeKey", "owner is missing")),
+            ),
+            (
+                put_key("", "o"),
+                Err(invalid("PutCascadeKey", "target key is empty")),
+            ),
+            (
+                put_key("a/b", ""),
+                Err(invalid("PutCascadeKey", "owner key is empty")),
+            ),
+            (
+                put_key("__fd_cascade/1/a", "o"),
+                Err(reserved(r#"PutCascadeKey target "__fd_cascade/1/a""#)),
+            ),
+            (
+                put_key("a/b", "__fd_cascade/1/o"),
+                Err(reserved(r#"PutCascadeKey owner "__fd_cascade/1/o""#)),
+            ),
+            (
+                put_key("a/b", "a/b"),
+                Err(invalid(
+                    "PutCascadeKey",
+                    r#"target and owner are the same key "a/b""#,
+                )),
+            ),
+            (
+                put_key("a/b", "o").match_owner_seq(Some(0)),
+                Err(invalid(
+                    "PutCascadeKey",
+                    r#"owner "o" with match_seq=0 must not exist, but an owner must exist"#,
+                )),
             ),
         ];
 

@@ -180,6 +180,22 @@ fn build_proto() {
             "PutSequential",
             "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
         )
+        .type_attribute(
+            "KeyLookup",
+            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "MetaSpec",
+            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "EnableCascade",
+            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+        )
+        .type_attribute(
+            "PutCascadeKey",
+            "#[derive(serde::Serialize, serde::Deserialize, deepsize::DeepSizeOf)]",
+        )
         // raft.proto base types (needed for DeepSizeOf on new types)
         .type_attribute("Vote", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("LogId", "#[derive(deepsize::DeepSizeOf)]")
@@ -220,6 +236,10 @@ fn build_proto() {
         )
         .type_attribute("RaftLogFetchIncreaseU64", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("RaftLogPutSequential", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogKeyLookup", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogMetaSpec", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogEnableCascade", "#[derive(deepsize::DeepSizeOf)]")
+        .type_attribute("RaftLogPutCascadeKey", "#[derive(deepsize::DeepSizeOf)]")
         .type_attribute("LogEntry", "#[derive(Eq, deepsize::DeepSizeOf)]")
         .type_attribute("LogEntry.cmd", "#[derive(Eq, deepsize::DeepSizeOf)]")
         .type_attribute("Membership", "#[derive(Eq, deepsize::DeepSizeOf)]")
